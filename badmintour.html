@@ -1,0 +1,169 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>BadminTour — Badminton Tournament</title>
+<style>
+:root{
+  --bg:#0f1113;
+  --panel:#16181a;
+  --muted:#9aa2a8;
+  --accent:#00d4ff;
+  --glass: rgba(255,255,255,0.04);
+  --success:#00ff7a;
+}
+body{
+  margin:0; font-family:Inter,system-ui,sans-serif;
+  background:linear-gradient(180deg,var(--bg),#0b0c0d);
+  color:#fff; display:flex; justify-content:center; align-items:flex-start; min-height:100vh;
+}
+.wrap{
+  max-width:600px; width:95%; display:flex; flex-direction:column; gap:16px; margin-top:20px;
+}
+h1,h2{text-align:center;color:var(--accent);margin-bottom:8px;}
+.col{background:var(--panel);border-radius:12px;padding:14px;display:flex;flex-direction:column;gap:12px;}
+input,.score{width:100%;padding:10px;border-radius:8px;border:none;background:var(--glass);color:#fff;text-align:center;outline:none;}
+button{padding:10px 14px;border-radius:10px;border:none;cursor:pointer;font-weight:600;}
+button.primary{background:linear-gradient(90deg,var(--accent),#6ef4ff);color:#061017;}
+button.ghost{background:transparent;border:1px dashed rgba(255,255,255,0.04);}
+.team-players{font-size:14px;color:#cfeff6;text-align:center;}
+.submitted-badge{color:var(--success);font-weight:700;text-align:center;}
+.winner{color:var(--success);font-weight:700;text-align:center;font-size:18px;margin-top:12px;}
+.players-grid{display:grid;grid-template-columns:1fr 1fr;gap:8px;}
+@media(max-width:480px){.players-grid{grid-template-columns:1fr;}}
+.match-input{display:flex;gap:6px;justify-content:center;}
+table{width:100%;border-collapse:collapse;}
+th,td{padding:8px;border:1px solid rgba(255,255,255,0.03);text-align:center;font-size:14px;}
+th{color:var(--muted);}
+table tbody{display:block;max-height:none;overflow:hidden;} /* remove scrollbars */
+table thead, table tbody tr{display:table;width:100%;table-layout:fixed;}
+
+/* Splash Screen */
+#splash{
+  position:fixed; top:0; left:0; width:100%; height:100%; background:#0f1113; display:flex;flex-direction:column;align-items:center;justify-content:center; z-index:9999;
+}
+#splash img{width:180px; height:auto; animation:logoBounce 1.5s ease infinite;}
+#splash h1{color:var(--accent); margin-top:16px; font-size:28px; animation:fadeIn 2s ease forwards;}
+@keyframes logoBounce{0%,100%{transform:translateY(0);}50%{transform:translateY(-20px);}}
+@keyframes fadeIn{0%{opacity:0;}100%{opacity:1;}}
+</style>
+</head>
+<body>
+
+<!-- Splash Screen -->
+<div id="splash">
+  <img src="https://cdn.discordapp.com/attachments/848097791954780192/1429152945844256768/ChatGPT_Image_Oct_18_2025_04_07_36_PM.png?ex=68f519e6&is=68f3c866&hm=b86ed7fca65b0c76f8e17dfe3b6c580c2751f8d06dea8cd34e1e1f991165fb1c&" alt="BadminTour Logo">
+  <h1>Welcome</h1>
+</div>
+
+<div class="wrap" id="appWrap">
+
+<h1>BadminTour</h1>
+
+<!-- PLAYER INPUT PANEL -->
+<div class="col">
+  <label>Enter 10 Player Names:</label>
+  <div class="players-grid" id="playersContainer"></div>
+  <div style="display:flex;gap:8px;flex-wrap:wrap;">
+    <button class="primary" id="startBtn">Start Tournament</button>
+    <button class="ghost" id="resetBtn">Reset Tournament</button>
+  </div>
+</div>
+
+<!-- TEAMS & FIXTURES -->
+<div class="col">
+  <h2>Teams</h2>
+  <div id="teamsList"></div>
+  <table id="fixturesTable"></table>
+  <table id="pointsTable"></table>
+</div>
+
+<!-- FINAL MATCH PANEL -->
+<div class="col" id="finalPanel" style="display:none;">
+  <h2>🏆 Final Match</h2>
+  <div id="finalTeams" class="team-players"></div>
+  <div class="match-input">
+    <input type="number" id="finalScore1" placeholder="Team 1 Score">
+    <input type="number" id="finalScore2" placeholder="Team 2 Score">
+  </div>
+  <button class="primary" id="submitFinal">Submit Final</button>
+  <div id="finalWinner" class="winner"></div>
+</div>
+
+</div>
+
+<script>
+// SPLASH SCREEN
+window.addEventListener('load',()=>{
+  setTimeout(()=>{
+    document.getElementById('splash').style.display='none';
+  },2000);
+});
+
+// MODEL
+let players=[], teams=[], matches=[], points=[], totalScored=[];
+
+// Persistent Player Inputs
+const playersContainer=document.getElementById('playersContainer');
+for(let i=0;i<10;i++){
+  const inp=document.createElement('input');
+  inp.type='text'; inp.id='player-'+i; inp.placeholder='Player '+(i+1);
+  const saved=localStorage.getItem('player-'+i);
+  if(saved) inp.value=saved;
+  inp.addEventListener('input', e=>localStorage.setItem('player-'+i,e.target.value));
+  playersContainer.appendChild(inp);
+}
+
+// UTILS
+const shuffle=arr=>{for(let i=arr.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1));[arr[i],arr[j]]=[arr[j],arr[i]];} return arr;}
+const buildTeamsFromPlayers=arr=>{ const t=[]; const s=shuffle([...arr]); for(let i=0;i<5;i++) t.push([s[i*2],s[i*2+1]]); return t; }
+const allMatchesForTeams=n=>{ const list=[]; for(let i=0;i<n;i++) for(let j=i+1;j<n;j++) list.push({team1:i,team2:j,score1:null,score2:null}); return list; }
+const scheduleValid=order=>{ const c=Array(teams.length).fill(0); for(const m of order){ for(let t=0;t<c.length;t++){ c[t]=(t===m.team1||t===m.team2)?c[t]+1:0; if(c[t]>2) return false; } } return true; }
+const findSchedule=(maxA=20000)=>{ const all=allMatchesForTeams(teams.length); for(let i=0;i<maxA;i++){ const c=shuffle([...all]); if(scheduleValid(c)) return c; } return null; }
+const greedySchedule=()=>{ const all=allMatchesForTeams(teams.length); const rem=[...all]; const sched=[]; const c=Array(teams.length).fill(0); while(rem.length){ let found=-1; for(let i=0;i<rem.length;i++){const m=rem[i]; if(c[m.team1]<2 && c[m.team2]<2){found=i;break;} } if(found==-1) found=0; const sel=rem.splice(found,1)[0]; sched.push(sel); for(let t=0;t<c.length;t++){ c[t]=(t===sel.team1||t===sel.team2)?c[t]+1:0; } } return sched; }
+
+// VIEW
+function renderTeams(){ const cont=document.getElementById('teamsList'); cont.innerHTML=''; teams.forEach((t,i)=>{ const d=document.createElement('div'); d.className='team-players'; d.innerHTML=`<strong>Team ${i+1}</strong>: ${t.join(' & ')}`; cont.appendChild(d); }); }
+function renderPoints(){ let html=`<thead><tr><th>Team</th><th>Players</th><th>Points</th><th>Total</th></tr></thead><tbody>`; teams.forEach((t,i)=>{ html+=`<tr><td>${i+1}</td><td>${t.join(' & ')}</td><td>${points[i]}</td><td>${totalScored[i]}</td></tr>` }); html+='</tbody>'; document.getElementById('pointsTable').innerHTML=html; }
+function renderFixtures(){ const t=document.getElementById('fixturesTable'); t.innerHTML='<thead><tr><th>#</th><th>Match</th><th>Score</th><th>Action</th></tr></thead>'; const tb=document.createElement('tbody'); matches.forEach((m,idx)=>{ const tr=document.createElement('tr'); const sInputs=m.score1===null?`<input class="score" id="s1-${idx}" type="number" placeholder="0"> - <input class="score" id="s2-${idx}" type="number" placeholder="0">`:`<span class="submitted-badge">${m.score1} - ${m.score2}</span>`; const btn=m.score1===null?`<button class="primary" data-idx="${idx}">Submit</button>`:`<span>✓</span>`; tr.innerHTML=`<td>${idx+1}</td><td>Team ${m.team1+1} vs Team ${m.team2+1}</td><td>${sInputs}</td><td>${btn}</td>`; tb.appendChild(tr); }); t.appendChild(tb); document.querySelectorAll('button[data-idx]').forEach(btn=>btn.addEventListener('click',()=>submitScore(parseInt(btn.dataset.idx)))); }
+function submitScore(idx){ const s1=parseInt(document.getElementById(`s1-${idx}`).value||0); const s2=parseInt(document.getElementById(`s2-${idx}`).value||0); const m=matches[idx]; if(m.score1!==null)return; m.score1=s1; m.score2=s2; if(s1>s2) points[m.team1]+=2; else if(s2>s1) points[m.team2]+=2; else {points[m.team1]+=1; points[m.team2]+=1;} totalScored[m.team1]+=s1; totalScored[m.team2]+=s2; renderFixtures(); renderPoints(); if(matches.every(x=>x.score1!==null)) showFinalMatch(); }
+
+// TOURNAMENT START
+function startTournament(){ const names=[]; for(let i=0;i<10;i++){ const v=document.getElementById('player-'+i).value.trim(); if(!v){alert('Fill all names'); return;} names.push(v);} players=names; teams=buildTeamsFromPlayers(players); points=Array(5).fill(0); totalScored=Array(5).fill(0); let sched=findSchedule(12000)||greedySchedule(); matches=sched.map(m=>({team1:m.team1,team2:m.team2,score1:null,score2:null})); renderTeams(); renderFixtures(); renderPoints(); }
+
+// FINAL MATCH
+function showFinalMatch(){
+  const sorted = points.map((p,i)=>({team:i, pts:p, scored:totalScored[i]})).sort((a,b)=>b.pts-b.pts||b.scored-a.scored);
+  const t1 = sorted[0].team, t2 = sorted[1].team;
+  document.getElementById('finalTeams').innerText=`Team ${t1+1} vs Team ${t2+1}`;
+  document.getElementById('finalPanel').style.display='flex';
+  document.getElementById('submitFinal').onclick=()=>{
+    const s1=parseInt(document.getElementById('finalScore1').value||0);
+    const s2=parseInt(document.getElementById('finalScore2').value||0);
+    let winner='';
+    if(s1>s2) winner=`Winner: Team ${t1+1}`;
+    else if(s2>s1) winner=`Winner: Team ${t2+1}`;
+    else winner='Draw!';
+    document.getElementById('finalWinner').innerText=winner;
+  }
+}
+
+// CONTROLS
+document.getElementById('startBtn').addEventListener('click',startTournament);
+document.getElementById('resetBtn').addEventListener('click',()=>{
+  if(confirm('Reset tournament scores and matches?')){
+    matches=[]; points=Array(5).fill(0); totalScored=Array(5).fill(0);
+    document.getElementById('teamsList').innerHTML='';
+    document.getElementById('fixturesTable').innerHTML='';
+    document.getElementById('pointsTable').innerHTML='';
+    document.getElementById('finalPanel').style.display='none';
+  }
+});
+</script>
+</body>
+</html>
+
+
+
+
